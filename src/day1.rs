@@ -1,7 +1,6 @@
-use itertools::Itertools;
-use std::collections::HashMap;
-
 use aoc_runner_derive::{aoc, aoc_generator};
+
+use crate::utils::counter::Counter;
 #[aoc_generator(day1)]
 fn parse(input: &str) -> Vec<u64> {
     input
@@ -14,15 +13,9 @@ fn parse(input: &str) -> Vec<u64> {
 fn part1(input: &[u64]) -> u64 {
     input
         .iter()
-        .fold(HashMap::new(), |mut acc, num| {
-            acc.entry(num).and_modify(|val| *val += 1).or_insert(1);
-            acc
-        })
-        .iter()
-        .sorted_by(|a, b| a.1.cmp(b.1))
-        .rev()
+        .collect::<Counter<_>>()
+        .max_n(3)
         .map(|(num, _)| **num)
-        .take(3)
         .product()
 }
 
@@ -30,14 +23,9 @@ fn part1(input: &[u64]) -> u64 {
 fn part2(input: &[u64]) -> u64 {
     input
         .iter()
-        .fold(HashMap::new(), |mut acc, num| {
-            acc.entry(num).and_modify(|val| *val += 1).or_insert(1);
-            acc
-        })
-        .iter()
-        .sorted_by(|a, b| a.1.cmp(b.1))
+        .collect::<Counter<_>>()
+        .min_n(3)
         .map(|(num, _)| **num)
-        .take(3)
         .product()
 }
 
