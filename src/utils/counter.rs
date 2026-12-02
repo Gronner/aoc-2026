@@ -42,6 +42,14 @@ impl<K> Counter<K> {
             .sorted_by(|(_, a), (_, b)| a.cmp(b))
             .take(amount)
     }
+
+    pub fn keys(&self) -> impl Iterator<Item = &K> {
+        self.map.keys()
+    }
+
+    pub fn counts(&self) -> impl Iterator<Item = &usize> {
+        self.map.values()
+    }
 }
 
 impl<K> Counter<K>
