@@ -7,6 +7,43 @@ fn parse(input: &str) -> Vec<String> {
     input.lines().map(|line| line.to_owned()).collect()
 }
 
+// o??v???y
+// Create chunks and compare if these chunks merge cleanly:
+// - Letters are equal in the same position
+// - A position only contains '?'
+// - A position only contains a mixture of the same letter and '?'
+fn check_mergable(barcode: &str, chunk_len: usize) -> bool {
+    let parts = barcode.chars().collect::<Vec<char>>();
+    let parts = parts.chunks(chunk_len).collect::<Vec<_>>();
+    for i in 0..chunk_len {
+        let column = parts
+            .iter()
+            .map(|part| {
+                let value = part.get(i);
+                if matches!(value, Some('?')) {
+                    None
+                } else {
+                    value
+                }
+            })
+            .collect::<Vec<Option<&char>>>();
+        // All None (this includes '?') or the same letter
+        if column.iter().all_equal() {
+            continue;
+        }
+        // Check mergability
+        let first_character = column.iter().find(|chr| chr.is_some()).unwrap().unwrap();
+        for chr in column {
+            if let Some(c) = chr
+                && c != first_character
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 #[aoc(day4, part1)]
 fn part1(input: &[String]) -> usize {
     let mut max_inst_total: usize = 0;
@@ -16,47 +53,8 @@ fn part1(input: &[String]) -> usize {
         if barcode.chars().all_equal() || barcode.chars().filter(|c| *c != '?').all_equal() {
             max_inst_total += 1;
         } else if barcode.contains('?') {
-            // o??v???y
-            // Create chunks and compare if these chunks merge cleanly:
-            // - Letters are equal in the same position
-            // - A position only contains '?'
-            // - A position only contains a mixture of the same letter and '?'
             while max_inst <= length {
-                let parts = barcode.chars().collect::<Vec<char>>();
-                let parts = parts.chunks(max_inst).collect::<Vec<_>>();
-                let mut found = true;
-                for i in 0..max_inst {
-                    let column = parts
-                        .iter()
-                        .map(|part| {
-                            let value = part.get(i);
-                            if matches!(value, Some('?')) {
-                                None
-                            } else {
-                                value
-                            }
-                        })
-                        .collect::<Vec<Option<&char>>>();
-                    // All None (this includes '?') or the same letter
-                    if column.iter().all_equal() {
-                        continue;
-                    }
-                    // Check mergability
-                    let first_character = column
-                        .iter()
-                        .find(|chr| chr.is_some())
-                        .unwrap()
-                        .unwrap();
-                    for chr in column {
-                        if let Some(c) = chr
-                            && c != first_character
-                        {
-                            found = false;
-                            break;
-                        }
-                    }
-                }
-                if found {
+                if check_mergable(barcode, max_inst) {
                     max_inst_total += max_inst;
                     break;
                 }
@@ -84,13 +82,23 @@ fn part1(input: &[String]) -> usize {
 
 #[aoc(day4, part2)]
 fn part2(input: &[String]) -> usize {
-    part1(&[input.join("")])
+    let barcode = input.join("");
+    let length = barcode.len();
+    let mut max_inst = 1;
+    while max_inst <= length {
+        if check_mergable(&barcode, max_inst) {
+            return max_inst;
+        }
+        max_inst += 1;
+    }
+    0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
     fn part1_example() {
         assert_eq!(
             part1(&parse(
@@ -143,7 +151,9 @@ o??v???y
 
     #[test]
     fn part2_example() {
-        assert_eq!(part2(&parse("rro??
+        assert_eq!(
+            part2(&parse(
+                "rro??
 ?g
 ?g???
 ??r?????
@@ -157,6 +167,9 @@ b?g??
 ??
 ?????
 ?r??v?r
-")), 16);
+"
+            )),
+            16
+        );
     }
 }
