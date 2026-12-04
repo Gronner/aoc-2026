@@ -1,81 +1,42 @@
+use std::collections::HashSet;
+
 use aoc_runner_derive::{aoc, aoc_generator};
 #[aoc_generator(day4)]
-fn parse(input: &str) -> Vec<Vec<Color>> {
+fn parse(input: &str) -> Vec<String> {
     input
         .lines()
-        .map(|line| line.chars().map(|c| Color::try_from(c).unwrap()).collect())
+        .map(|l| l.to_string())
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Color {
-    Red,
-    Orange,
-    Yellow,
-    Green,
-    Blue,
-    Violet,
-    Any,
-}
+fn smalles_period(barcode: &str) -> usize {
+    for i in 1..(barcode.len() + 1) {
+        let mut found = true;
 
-impl TryFrom<char> for Color {
-    type Error = String;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            'r' => Ok(Self::Red),
-            'o' => Ok(Self::Orange),
-            'y' => Ok(Self::Yellow),
-            'g' => Ok(Self::Green),
-            'b' => Ok(Self::Blue),
-            'v' => Ok(Self::Violet),
-            '?' => Ok(Self::Any),
-            c => Err(format!("Unknown color: {c}")),
+        for j in 0..i {
+            let mut set: HashSet<char> = HashSet::from_iter(barcode[j..].chars().step_by(i));
+            set.remove(&'?');
+            if set.len() > 1 {
+                found = false;
+                break
+            }
+        }
+        if found {
+            return i;
         }
     }
+    0
 }
 
-impl Color {
-    fn is_any(self) -> bool {
-        self == Self::Any
-    }
-}
-
-// Build a pattern that either covers the barcode or fails
-// - Letters are equal in the same position
-// - A position only contains '?'
-// - A position only contains a mixture of the same letter and '?'
-fn fits_period(barcode: &[Color], n: usize) -> bool {
-    let mut pattern = vec![Color::Any; n];
-    for (i, &c) in barcode.iter().enumerate() {
-        if c.is_any() {
-            continue;
-        }
-        let slot = &mut pattern[i % n];
-        if slot.is_any() {
-            *slot = c;
-        } else if *slot != c {
-            return false;
-        }
-    }
-    true
-}
-
-fn smallest_period(barcode: &[Color]) -> usize {
-    (1..=barcode.len())
-        .find(|&n| fits_period(barcode, n))
-        .expect("Encountered empty input.")
-}
 
 #[aoc(day4, part1)]
-fn part1(input: &[Vec<Color>]) -> usize {
-    input.iter().map(|b| smallest_period(b)).sum()
+fn part1(input: &[String]) -> usize {
+    input.iter().map(|barcode| smalles_period(barcode)).sum()
 }
 
 #[aoc(day4, part2)]
-fn part2(input: &[Vec<Color>]) -> usize {
-    let barcode = input.iter().flatten().copied().collect::<Vec<_>>();
-    smallest_period(&barcode)
+fn part2(input: &[String]) -> usize {
+    smalles_period(&input.join(""))
 }
 
 #[cfg(test)]
