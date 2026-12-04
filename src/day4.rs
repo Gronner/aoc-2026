@@ -1,97 +1,81 @@
-use std::iter;
-
 use aoc_runner_derive::{aoc, aoc_generator};
-use itertools::Itertools;
 #[aoc_generator(day4)]
-fn parse(input: &str) -> Vec<String> {
-    input.lines().map(|line| line.to_owned()).collect()
+fn parse(input: &str) -> Vec<Vec<Color>> {
+    input
+        .lines()
+        .map(|line| line.chars().map(|c| Color::try_from(c).unwrap()).collect())
+        .collect()
 }
 
-// o??v???y
-// Create chunks and compare if these chunks merge cleanly:
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Color {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Violet,
+    Any,
+}
+
+impl TryFrom<char> for Color {
+    type Error = String;
+
+    fn try_from(value: char) -> Result<Self, Self::Error> {
+        match value {
+            'r' => Ok(Self::Red),
+            'o' => Ok(Self::Orange),
+            'y' => Ok(Self::Yellow),
+            'g' => Ok(Self::Green),
+            'b' => Ok(Self::Blue),
+            'v' => Ok(Self::Violet),
+            '?' => Ok(Self::Any),
+            c => Err(format!("Unknown color: {c}")),
+        }
+    }
+}
+
+impl Color {
+    fn is_any(self) -> bool {
+        self == Self::Any
+    }
+}
+
+// Build a pattern that either covers the barcode or fails
 // - Letters are equal in the same position
 // - A position only contains '?'
 // - A position only contains a mixture of the same letter and '?'
-fn check_mergable(barcode: &str, chunk_len: usize) -> bool {
-    let parts = barcode.chars().collect::<Vec<char>>();
-    let parts = parts.chunks(chunk_len).collect::<Vec<_>>();
-    for i in 0..chunk_len {
-        let column = parts
-            .iter()
-            .map(|part| {
-                let value = part.get(i);
-                if matches!(value, Some('?')) {
-                    None
-                } else {
-                    value
-                }
-            })
-            .collect::<Vec<Option<&char>>>();
-        // All None (this includes '?') or the same letter
-        if column.iter().all_equal() {
+fn fits_period(barcode: &[Color], n: usize) -> bool {
+    let mut pattern = vec![Color::Any; n];
+    for (i, &c) in barcode.iter().enumerate() {
+        if c.is_any() {
             continue;
         }
-        // Check mergability
-        let first_character = column.iter().find(|chr| chr.is_some()).unwrap().unwrap();
-        for chr in column {
-            if let Some(c) = chr
-                && c != first_character
-            {
-                return false;
-            }
+        let slot = &mut pattern[i % n];
+        if slot.is_any() {
+            *slot = c;
+        } else if *slot != c {
+            return false;
         }
     }
     true
 }
 
+fn smallest_period(barcode: &[Color]) -> usize {
+    (1..=barcode.len())
+        .find(|&n| fits_period(barcode, n))
+        .expect("Encountered empty input.")
+}
+
 #[aoc(day4, part1)]
-fn part1(input: &[String]) -> usize {
-    let mut max_inst_total: usize = 0;
-    for barcode in input {
-        let length = barcode.len();
-        let mut max_inst = 1;
-        if barcode.chars().all_equal() || barcode.chars().filter(|c| *c != '?').all_equal() {
-            max_inst_total += 1;
-        } else if barcode.contains('?') {
-            while max_inst <= length {
-                if check_mergable(barcode, max_inst) {
-                    max_inst_total += max_inst;
-                    break;
-                }
-                max_inst += 1;
-            }
-        } else {
-            let length = barcode.len();
-            let mut max_inst = 1;
-            let mut longest_suffix = String::with_capacity(length);
-            while max_inst <= length {
-                longest_suffix.push(barcode.chars().nth(max_inst - 1).unwrap());
-                if iter::repeat_n(&longest_suffix, length / max_inst + 1)
-                    .join("")
-                    .starts_with(barcode)
-                {
-                    max_inst_total += max_inst;
-                    break;
-                }
-                max_inst += 1;
-            }
-        }
-    }
-    max_inst_total
+fn part1(input: &[Vec<Color>]) -> usize {
+    input.iter().map(|b| smallest_period(b)).sum()
 }
 
 #[aoc(day4, part2)]
-fn part2(input: &[String]) -> usize {
-    let barcode = input.join("");
-    let length = barcode.len();
-    let mut max_inst = 1;
-    while max_inst <= length {
-        if check_mergable(&barcode, max_inst) {
-            return max_inst;
-        }
-        max_inst += 1;
-    }
-    0
+fn part2(input: &[Vec<Color>]) -> usize {
+    let barcode = input.iter().flatten().copied().collect::<Vec<_>>();
+    smallest_period(&barcode)
 }
 
 #[cfg(test)]
