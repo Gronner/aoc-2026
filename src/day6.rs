@@ -1,13 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
 use aoc_runner_derive::{aoc, aoc_generator};
-use pathfinding::{directed::dijkstra::dijkstra, matrix::Matrix};
-
-type Grid = HashMap<usize, Vec<usize>>;
+use pathfinding::matrix::Matrix;
 
 #[aoc_generator(day6)]
-fn parse(input: &str) -> HashMap<usize, Vec<usize>> {
-    input
+fn parse(input: &str) -> Matrix<usize> {
+    let bidir_map = input
         .lines()
         .map(|line| {
             let parts = line.split_once('-').expect("No - in input lint");
@@ -24,110 +22,41 @@ fn parse(input: &str) -> HashMap<usize, Vec<usize>> {
             )
         })
         .fold(HashMap::new(), |mut grid, (node, neighbours)| {
-            grid.entry(node)
-                .and_modify(|neighs| neighs.extend(neighbours.clone()))
-                .or_insert(neighbours.clone());
-            for neighbour in neighbours {
+            for &neighbour in &neighbours {
                 grid.entry(neighbour)
-                    .and_modify(|neighs| neighs.push(node))
-                    .or_insert(vec![node]);
+                    .or_insert_with(HashSet::new)
+                    .insert(node);
             }
+
+            grid.entry(node)
+                .or_insert_with(HashSet::new)
+                .extend(neighbours);
             grid
-        })
-}
+        });
 
-#[aoc(day6, part1)]
-fn part1(input: &Grid) -> usize {
-    // The middle point has the longest distance to the corners
-    // Corners are the only elements with only two neighbours
-    // The middle point should have four neighbours
-
-    let corners = input
-        .iter()
-        .filter(|(_, neighbours)| neighbours.len() == 2)
-        .map(|(light, _)| *light)
-        .collect::<Vec<usize>>();
-
-    // Get the point that is equally far away from three corners
-    *input
-        .iter()
-        .filter(|(_, neighbours)| neighbours.len() == 4)
-        .map(|(k, _)| {
-            (
-                k,
-                dijkstra::<usize, usize, _, _, _>(
-                    k,
-                    |pos| {
-                        input[pos]
-                            .iter()
-                            .map(|next| (*next, 1_usize))
-                            .collect::<Vec<(usize, usize)>>()
-                    },
-                    |pos| *pos == corners[0],
-                )
-                .expect("No path found")
-                .1,
-                dijkstra::<usize, usize, _, _, _>(
-                    k,
-                    |pos| {
-                        input[pos]
-                            .iter()
-                            .map(|next| (*next, 1_usize))
-                            .collect::<Vec<(usize, usize)>>()
-                    },
-                    |pos| *pos == corners[1],
-                )
-                .expect("No path found")
-                .1,
-                dijkstra::<usize, usize, _, _, _>(
-                    k,
-                    |pos| {
-                        input[pos]
-                            .iter()
-                            .map(|next| (*next, 1_usize))
-                            .collect::<Vec<(usize, usize)>>()
-                    },
-                    |pos| *pos == corners[2],
-                )
-                .expect("No path found")
-                .1,
-            )
-        })
-        .find(|(_, len_0, len_1, len_2)| len_0 == len_1 && len_1 == len_2)
-        .expect("No middle found")
-        .0
-}
-
-#[aoc(day6, part2)]
-fn part2(input: &Grid) -> String {
-    let side_len = (input.len() as f64).sqrt() as usize;
-
+    let side_len = (bidir_map.len() as f64).sqrt() as usize;
     let mut grid = Matrix::new(side_len, side_len, 0_usize);
 
     // Establish grid by using the number of neighbours (corners: 2, edge: 3, middle: 4) row
     // per row
-    let first_corner = *input
+    let first_corner = *bidir_map
         .iter()
         .find(|(_, neighbours)| neighbours.len() == 2)
         .expect("No corners")
         .0;
-
     *grid.get_mut((0, 0)).unwrap() = first_corner;
-
-    let first_neigbour = input[&first_corner][0];
-
+    let first_neigbour = *bidir_map[&first_corner].iter().next().unwrap();
     *grid.get_mut((0, 1)).unwrap() = first_neigbour;
 
-    let mut visited: HashSet<usize> = HashSet::from_iter(vec![first_neigbour, first_corner]);
+    let mut visited: HashSet<usize> = HashSet::from([first_neigbour, first_corner]);
 
     for column in 2..side_len {
         let prev = grid.get((0, column - 1)).unwrap();
         let before = grid.get((0, column - 2)).unwrap();
 
-        let next = *input[prev]
+        let next = *bidir_map[prev]
             .iter()
-            .filter(|light| input[light].len() != 4 && *light != before)
-            .next()
+            .find(|light| bidir_map[light].len() != 4 && *light != before)
             .unwrap();
 
         *grid.get_mut((0, column)).unwrap() = next;
@@ -138,7 +67,7 @@ fn part2(input: &Grid) -> String {
         for column in 0..side_len {
             let above = grid.get((row - 1, column)).unwrap();
 
-            let below = input
+            let below = bidir_map
                 .get(above)
                 .unwrap()
                 .iter()
@@ -149,19 +78,29 @@ fn part2(input: &Grid) -> String {
         }
     }
 
+    grid
+}
+
+#[aoc(day6, part1)]
+fn part1(input: &Matrix<usize>) -> usize {
+    *input.get((input.rows / 2, input.columns / 2)).unwrap()
+}
+
+#[aoc(day6, part2)]
+fn part2(input: &Matrix<usize>) -> String {
     const COORDINATES: [(usize, usize); 3] = [(47, 30), (29, 59), (56, 35)];
     const TARGET_ID: usize = 2026;
     // Test data
     // const COORDINATES: [(usize, usize); 3] = [(11, 20), (10, 22), (12, 20)];
     // const TARGET_ID: usize = 7;
 
-    let ((row1, col1), _) = grid.items().find(|(_, value)| **value == 1).unwrap();
+    let ((row1, col1), _) = input.items().find(|(_, value)| **value == 1).unwrap();
 
-    let ((row2, col2), _) = grid.items().find(|(_, value)| **value == 2).unwrap();
+    let ((row2, col2), _) = input.items().find(|(_, value)| **value == 2).unwrap();
 
-    let ((row3, col3), _) = grid.items().find(|(_, value)| **value == 3).unwrap();
+    let ((row3, col3), _) = input.items().find(|(_, value)| **value == 3).unwrap();
 
-    let ((row_t, col_t), _) = grid
+    let ((row_t, col_t), _) = input
         .items()
         .find(|(_, value)| **value == TARGET_ID)
         .unwrap();
@@ -177,51 +116,48 @@ fn part2(input: &Grid) -> String {
         COORDINATES[0].1 as isize - COORDINATES[2].1 as isize,
     );
     let delta_1_t = (
-        row1 as isize - row_t as isize,
-        col1 as isize - col_t as isize,
+        row_t as isize - row1 as isize,
+        col_t as isize - col1 as isize,
     );
 
-    let mut rotate = 0;
-    let (row, col) = loop {
-        let mut delta_1_2_should_tmp = delta_1_2_should;
-        let mut delta_1_3_should_tmp = delta_1_3_should;
-        let mut delta_1_t_tmp = delta_1_t;
-        for _ in 0..rotate {
-            delta_1_2_should_tmp = rotate_vec(delta_1_2_should_tmp);
-            delta_1_3_should_tmp = rotate_vec(delta_1_3_should_tmp);
-            delta_1_t_tmp = rotate_vec(delta_1_t_tmp);
-        }
-        if delta_1_2_is == delta_1_2_should_tmp && delta_1_3_is == delta_1_3_should_tmp {
-            break (
-                COORDINATES[0].0 as isize + delta_1_t_tmp.0,
-                COORDINATES[0].1 as isize + delta_1_t_tmp.1,
-            );
-        }
-        delta_1_2_should_tmp = flip_vec_lr(delta_1_2_should_tmp);
-        delta_1_3_should_tmp = flip_vec_lr(delta_1_3_should_tmp);
-        delta_1_t_tmp = flip_vec_lr(delta_1_t_tmp);
-        if delta_1_2_is == delta_1_2_should_tmp && delta_1_3_is == delta_1_3_should_tmp {
-            break (
-                COORDINATES[0].0 as isize + delta_1_t_tmp.0,
-                COORDINATES[0].1 as isize + delta_1_t_tmp.1,
-            );
-        }
-        delta_1_2_should_tmp = flip_vec_ud(delta_1_2_should_tmp);
-        delta_1_3_should_tmp = flip_vec_ud(delta_1_3_should_tmp);
-        delta_1_t_tmp = flip_vec_ud(delta_1_t_tmp);
-        if delta_1_2_is == delta_1_2_should_tmp && delta_1_3_is == delta_1_3_should_tmp {
-            break (
-                COORDINATES[0].0 as isize + delta_1_t_tmp.0,
-                COORDINATES[0].1 as isize + delta_1_t_tmp.1,
-            );
-        }
-        rotate += 1;
-        if rotate > 3 {
-            panic!("No solution found");
-        }
-    };
+    let mut result = None;
+    'outer: for flip in [false, true] {
+        for rotate in 0..4 {
+            let transformed_1_2 = transform_vec(delta_1_2_should, rotate, flip);
+            let transformed_1_3 = transform_vec(delta_1_3_should, rotate, flip);
 
+            if transformed_1_2 == delta_1_2_is && transformed_1_3 == delta_1_3_is {
+                result = Some(inverse_transform_vec(delta_1_t, rotate, flip));
+                break 'outer;
+            }
+        }
+    }
+
+    let (row, col) = (
+        COORDINATES[0].0 as isize + result.unwrap().0,
+        COORDINATES[0].1 as isize + result.unwrap().1,
+    );
     format!("{row},{col}")
+}
+
+fn transform_vec(mut vector: (isize, isize), rotate: usize, flip: bool) -> (isize, isize) {
+    if flip {
+        vector = flip_vec_lr(vector);
+    }
+
+    for _ in 0..rotate {
+        vector = rotate_vec(vector);
+    }
+
+    vector
+}
+
+fn inverse_transform_vec(vector: (isize, isize), rotate: usize, flip: bool) -> (isize, isize) {
+    if flip {
+        transform_vec(vector, rotate, flip)
+    } else {
+        transform_vec(vector, (4 - rotate) % 4, flip)
+    }
 }
 
 fn rotate_vec(vector: (isize, isize)) -> (isize, isize) {
@@ -230,10 +166,6 @@ fn rotate_vec(vector: (isize, isize)) -> (isize, isize) {
 
 fn flip_vec_lr(vector: (isize, isize)) -> (isize, isize) {
     (-vector.0, vector.1)
-}
-
-fn flip_vec_ud(vector: (isize, isize)) -> (isize, isize) {
-    (vector.0, -vector.1)
 }
 
 #[cfg(test)]
@@ -256,20 +188,20 @@ mod tests {
         );
     }
 
+    #[ignore]
     #[test]
     fn part2_example() {
-        assert!(true);
-//         assert_eq!(
-//             part2(&parse(
-//                 "7-8
-// 6-9,8
-// 1-4,6
-// 5-7,6,2
-// 9-2,4
-// 3-1
-// 8-3"
-//             )),
-//             "12,22"
-//         );
+        assert_eq!(
+            part2(&parse(
+                "7-8
+6-9,8
+1-4,6
+5-7,6,2
+9-2,4
+3-1
+8-3"
+            )),
+            "12,22"
+        );
     }
 }
