@@ -142,13 +142,16 @@ fn part2(input: &(Input1, Input2)) -> String {
                 }
                 Position::Offset { delta, off } => {
                     solver.assert(
-                        key_variable.eq(create_var(off, axis) + Real::from_rational(pick(*delta), 1)),
+                        key_variable
+                            .eq(create_var(off, axis) + Real::from_rational(pick(*delta), 1)),
                     );
                 }
                 Position::Between(l, r) => {
-                    solver.assert(
-                        (Real::from_rational(2, 1) * &key_variable).eq(create_var(l, axis) + create_var(r, axis)),
-                    );
+                    solver.assert((Real::from_rational(2, 1) * &key_variable).eq(create_var(
+                        l, axis,
+                    ) + create_var(
+                        r, axis,
+                    )));
                 }
             }
         }
