@@ -1,5 +1,4 @@
 use core::slice;
-use std::{collections::HashSet, result};
 
 use aoc_runner_derive::{aoc, aoc_generator};
 use pathfinding::matrix::Matrix;
@@ -117,7 +116,8 @@ fn determine_from_neighbours(input: &Input) -> Input {
     }
 }
 
-fn propagate(pcb: &mut Input, mut queue: Vec<Position>, steps: &mut Vec<Position>) -> bool {
+/// Perform determine from neighbours but with backtracking to speed up solution identification
+fn propagate(pcb: &mut Input, mut queue: Vec<Position>, trail: &mut Vec<Position>) -> bool {
     while let Some(pos) = queue.pop() {
         let current = *pcb.get(pos).unwrap();
         if current == '#' {
@@ -128,10 +128,12 @@ fn propagate(pcb: &mut Input, mut queue: Vec<Position>, steps: &mut Vec<Position
 
         if current == '.' {
             match candidates.len() {
+                // This propagation can't work
                 0 => return false,
+                // Fixed candidate
                 1 => {
                     *pcb.get_mut(pos).unwrap() = candidates[0];
-                    steps.push(pos);
+                    trail.push(pos);
                     queue.extend(
                         [(-1, 0), (1, 0), (0, -1), (0, 1)]
                             .iter()
@@ -141,7 +143,6 @@ fn propagate(pcb: &mut Input, mut queue: Vec<Position>, steps: &mut Vec<Position
                 _ => {}
             }
         } else if !candidates.contains(&current) {
-            // a fixed tile whose neighbours no longer allow it
             return false;
         }
     }
@@ -193,43 +194,88 @@ fn compatible(pcb: &Input, a: Position, b: Position) -> bool {
     }
 }
 
-// Eliminate Deadends
-fn is_possible(target: Position, steps: &HashSet<Position>, pcb: &Input) -> bool {
-    steps.contains(&target)
-        || match *pcb.get(target).unwrap() {
-            '#' => true,
-            '.' => {
-                [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                    .iter()
-                    .filter_map(|delta| pcb.in_direction(target, *delta).next())
-                    .filter(|next| compatible(pcb, *next, target))
-                    .count()
-                    >= 2
-            }
-            con => ends(con).iter().all(|delta| {
-                pcb.in_direction(target, *delta)
-                    .next()
-                    .is_some_and(|next| compatible(pcb, next, target))
-            }),
+/// Replaces HashSet and other state keeping structures to improve speed
+struct Search {
+    columns: usize,
+    total: usize,
+    visited: Vec<bool>,
+    visited_count: usize,
+    stamps: Vec<u32>,
+    stamp: u32,
+    stack: Vec<Position>,
+}
+
+impl Search {
+    fn new(pcb: &Input, total: usize) -> Self {
+        Self {
+            columns: pcb.columns,
+            total,
+            visited: vec![false; pcb.rows * pcb.columns],
+            visited_count: 0,
+            stamps: vec![0; pcb.rows * pcb.columns],
+            stamp: 0,
+            stack: Vec::new(),
         }
+    }
+
+    fn index(&self, pos: Position) -> usize {
+        pos.0 * self.columns + pos.1
+    }
+
+    fn visit(&mut self, pos: Position) {
+        let i = self.index(pos);
+        self.visited[i] = true;
+        self.visited_count += 1;
+    }
+
+    fn unvisit(&mut self, pos: Position) {
+        let i = self.index(pos);
+        self.visited[i] = false;
+        self.visited_count -= 1;
+    }
+
+    fn is_visited(&self, pos: Position) -> bool {
+        self.visited[self.index(pos)]
+    }
+
+    /// Flood fill to check if all unfilled tiles are still reachable
+    fn all_reachable(&mut self, from: Position, pcb: &Input) -> bool {
+        self.stamp += 1;
+        let stamp = self.stamp;
+        let mut reached = 1;
+        let i = self.index(from);
+        self.stamps[i] = stamp;
+        self.stack.clear();
+        self.stack.push(from);
+
+        while let Some(cur) = self.stack.pop() {
+            for delta in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let Some(n) = pcb.in_direction(cur, delta).next() else {
+                    continue;
+                };
+                let next_idx = self.index(n);
+                if self.visited[next_idx] || self.stamps[next_idx] == stamp {
+                    continue;
+                }
+                if compatible(pcb, cur, n) && compatible(pcb, n, cur) {
+                    self.stamps[next_idx] = stamp;
+                    reached += 1;
+                    self.stack.push(n);
+                }
+            }
+        }
+
+        reached == self.total - self.visited_count
+    }
 }
 
 /// Treats the problem as a hamiltonian cycle problem
-fn fill_gaps(
-    pos: Position,
-    prev: Position,
-    steps: &mut HashSet<Position>,
-    pcb: &mut Input,
-) -> Option<Input> {
+fn fill_gaps(pos: Position, prev: Position, search: &mut Search, pcb: &mut Input) -> Option<Input> {
     let unchanged = *pcb.get(pos).unwrap();
     const CONNECTORS: [char; 6] = ['|', '-', 'F', '7', 'L', 'J'];
     let current_connector_candidates = match unchanged {
-        // if pos is # backtrack
         '#' => return None,
-        // if pos i . find a connector fitting to the previous steps[-1]
         '.' => CONNECTORS.as_slice(),
-        // if pos is fixed connector, move to following end and suggest possible follow up
-        // connectors
         _ => slice::from_ref(&unchanged),
     };
 
@@ -254,7 +300,7 @@ fn fill_gaps(
             if ends(start_connector)
                 .iter()
                 .any(|delta| pcb.in_direction((0, 0), *delta).next() == Some(pos))
-                && steps.len() + 1 == pcb.values().filter(|c| **c != '#').count()
+                && search.visited_count + 1 == search.total
             {
                 *pcb.get_mut(pos).unwrap() = connector;
                 let solution = pcb.clone();
@@ -264,25 +310,12 @@ fn fill_gaps(
             continue;
         }
 
-        if steps.contains(&next) {
+        if search.is_visited(next) {
             continue;
         }
 
         *pcb.get_mut(pos).unwrap() = connector;
-        steps.insert(pos);
-
-        // Faster but still too slow
-        // let viable = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-        //     .iter()
-        //     .filter_map(|delta| pcb.in_direction(pos, *delta).next())
-        //     .all(|n| is_possible(n, steps, pcb));
-        //
-        // let result = if viable {
-        //     fill_gaps(next, pos, steps, pcb)
-        // } else {
-        //     None
-        // };
-        //
+        search.visit(pos);
 
         // Even faster but still too slow
         let mut trail = Vec::new();
@@ -291,8 +324,9 @@ fn fill_gaps(
             .filter_map(|delta| pcb.in_direction(pos, *delta).next())
             .collect();
 
-        let result = if propagate(pcb, queue, &mut trail) {
-            fill_gaps(next, pos, steps, pcb)
+        // Prune search space by guessing using part 1 and checking if all uncovered tiles can still be reached
+        let result = if propagate(pcb, queue, &mut trail) && search.all_reachable(next, pcb) {
+            fill_gaps(next, pos, search, pcb)
         } else {
             None
         };
@@ -301,7 +335,7 @@ fn fill_gaps(
             *pcb.get_mut(pos).unwrap() = '.'
         }
 
-        steps.remove(&pos);
+        search.unvisit(pos);
         *pcb.get_mut(pos).unwrap() = unchanged;
 
         if result.is_some() {
@@ -313,15 +347,11 @@ fn fill_gaps(
 
 #[aoc(day9, part2)]
 fn part2(input: &Input) -> usize {
-    compute_print_time(
-        &fill_gaps(
-            (0, 1),
-            (0, 0),
-            &mut HashSet::from([(0, 0)]),
-            &mut determine_from_neighbours(input),
-        )
-        .unwrap(),
-    )
+    let mut pcb = determine_from_neighbours(input);
+    let total = pcb.values().filter(|c| **c != '#').count();
+    let mut search = Search::new(&pcb, total);
+    search.visit((0, 0));
+    compute_print_time(&fill_gaps((0, 1), (0, 0), &mut search, &mut pcb).unwrap())
 }
 
 #[cfg(test)]
@@ -408,4 +438,3 @@ L...#...-.
         );
     }
 }
-
