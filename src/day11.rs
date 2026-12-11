@@ -2,6 +2,9 @@ use std::str::FromStr;
 
 use aoc_runner_derive::{aoc, aoc_generator};
 use regex::regex;
+
+type Range = (i64, i64);
+
 #[aoc_generator(day11)]
 fn parse(input: &str) -> Vec<Operation> {
     input
@@ -14,13 +17,12 @@ fn parse(input: &str) -> Vec<Operation> {
 struct Operation {
     lhs: Operand,
     rhs: Operand,
-    condition: fn(i64, Option<i64>) -> bool,
-    comp_operand: Option<i64>,
+    condition: Condition,
 }
 
 impl Operation {
     fn run(&self, acc: i64) -> i64 {
-        if (self.condition)(acc, self.comp_operand) {
+        if self.condition.check(acc) {
             match self.lhs {
                 Operand::Num(n) => n - acc,
                 Operand::Acc => acc + self.rhs.resolve(acc),
@@ -30,19 +32,19 @@ impl Operation {
         }
     }
 
-    fn reverse(&self, acc: i64) -> Vec<i64> {
-        let mut new_ids = Vec::new();
-        let inverted = match self.lhs {
-            Operand::Acc => acc - self.rhs.resolve(acc),
-            Operand::Num(val) => val - acc,
-        };
-        if (self.condition)(inverted, self.comp_operand) {
-            new_ids.push(inverted)
-        }
-        if !(self.condition)(acc, self.comp_operand) {
-            new_ids.push(acc)
-        }
-        new_ids
+    fn reverse(&self, ranges: &[Range]) -> Vec<Range> {
+        let inverted = ranges
+            .iter()
+            .map(|&(start, end)| match self.lhs {
+                Operand::Acc => (start - self.rhs.resolve(0), end - self.rhs.resolve(0)),
+                Operand::Num(n) => (n - end, n - start),
+            })
+            .collect::<Vec<_>>();
+        let mut result = intersect(&inverted, self.condition.passing_range());
+
+        result.extend(intersect(ranges, self.condition.failing_range()));
+
+        merge(result)
     }
 }
 
@@ -51,30 +53,23 @@ impl FromStr for Operation {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let re = regex!(
-            r"acc = (?P<lhs>(?:acc)|(?:-?\d+)) [+-] (?P<rhs>(?:acc)|(?:-?\d+))(?: if acc (?P<comparator>[<>]) (?P<comp_operand>(?:acc)|(?:-?\d+)))?"
+            r"acc = (?P<lhs>(?:acc)|(?:-?\d+)) (?P<operator>[+-]) (?P<rhs>(?:acc)|(?:-?\d+))(?: if acc (?P<condition>[<>] -?\d+))?"
         );
         let captured = re.captures(s).unwrap();
 
         let lhs = Operand::from_str(captured.name("lhs").unwrap().as_str())?;
         let rhs = Operand::from_str(captured.name("rhs").unwrap().as_str())?;
-        let comparator = captured.name("comparator").map(|comp| comp.as_str());
-        let comp_operand = captured
-            .name("comp_operand")
-            .map(|comp_op| comp_op.as_str().parse::<i64>().unwrap());
+        let condition = Condition::from_str(
+            captured
+                .name("condition")
+                .map(|con| con.as_str())
+                .unwrap_or(""),
+        )?;
 
         Ok(Self {
             lhs,
             rhs,
-            condition: if let Some(op) = comparator {
-                if op == ">" {
-                    |acc, c_op| acc > c_op.unwrap()
-                } else {
-                    |acc, c_op| acc < c_op.unwrap()
-                }
-            } else {
-                |_, _| true
-            },
-            comp_operand,
+            condition,
         })
     }
 }
@@ -106,28 +101,98 @@ impl FromStr for Operand {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Condition {
+    Any,
+    LessThan(i64),
+    GreaterThan(i64),
+}
+
+impl Condition {
+    fn check(&self, acc: i64) -> bool {
+        match self {
+            Condition::Any => true,
+            Condition::LessThan(n) => acc < *n,
+            Condition::GreaterThan(n) => acc > *n,
+        }
+    }
+
+    fn passing_range(&self) -> Option<Range> {
+        match self {
+            Condition::Any => Some((i64::MIN, i64::MAX)),
+            Condition::LessThan(n) => Some((i64::MIN, n - 1)),
+            Condition::GreaterThan(n) => Some((n + 1, i64::MAX)),
+        }
+    }
+
+    fn failing_range(&self) -> Option<Range> {
+        match self {
+            Condition::Any => None,
+            Condition::LessThan(n) => Some((*n, i64::MAX)),
+            Condition::GreaterThan(n) => Some((i64::MIN, *n)),
+        }
+    }
+}
+
+impl FromStr for Condition {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.is_empty() {
+            return Ok(Self::Any);
+        }
+        let split = s.split_once(' ').unwrap();
+        let num = split.1.parse().unwrap();
+        if split.0 == "<" {
+            Ok(Self::LessThan(num))
+        } else {
+            Ok(Self::GreaterThan(num))
+        }
+    }
+}
+
 #[aoc(day11, part1)]
 fn part1(input: &[Operation]) -> i64 {
     input.iter().fold(2026, |acc, op| op.run(acc))
 }
 
-#[aoc(day11, part2)]
-fn part2(input: &[Operation]) -> usize {
-    let mut operations = input.to_vec();
-    let start = 2026;
+fn intersect(ranges: &[Range], cut: Option<Range>) -> Vec<Range> {
+    let Some((cut_start, cut_end)) = cut else {
+        return Vec::new();
+    };
 
-    operations.reverse();
+    ranges
+        .iter()
+        .map(|&(start, end)| (start.max(cut_start), end.min(cut_end)))
+        .filter(|&(start, end)| start <= end)
+        .collect()
+}
 
-    let mut location_ids = vec![start];
-    for operation in operations {
-        let mut new_location_ids = Vec::new();
-        for location_id in &location_ids {
-            new_location_ids.extend(operation.reverse(*location_id));
+fn merge(mut ranges: Vec<Range>) -> Vec<Range> {
+    ranges.sort();
+
+    let mut out: Vec<(i64, i64)> = Vec::new();
+
+    for (start, end) in ranges {
+        match out.last_mut() {
+            Some(last) if start <= last.1.saturating_add(1) => last.1 = last.1.max(end),
+            _ => out.push((start, end)),
         }
-        location_ids = new_location_ids;
     }
+    out
+}
 
-    location_ids.len()
+#[aoc(day11, part2)]
+fn part2(input: &[Operation]) -> i64 {
+    input
+        .iter()
+        .rev()
+        .fold(vec![(2026, 2026)], |ranges, operation| {
+            operation.reverse(&ranges)
+        })
+        .iter()
+        .map(|&(start, end)| end - start + 1)
+        .sum()
 }
 
 #[cfg(test)]
